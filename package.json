@@ -35,11 +35,6 @@
   "author": "Batch.com (https://github.com/BatchLabs)",
   "license": "MIT",
   "homepage": "https://github.com/BatchLabs/Batch-Expo-Plugin#readme",
-  "dependencies": {
-    "expo": "*",
-    "react": "*",
-    "react-native": "*"
-  },
   "devDependencies": {
     "@types/react": "~19.1.0",
     "eslint-config-expo": "~10.0.0",
