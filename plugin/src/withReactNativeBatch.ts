@@ -1,9 +1,8 @@
-import { ConfigPlugin, createRunOncePlugin } from "@expo/config-plugins";
 import {
-  withApplyPlugin,
-  withClassPath,
-  withGoogleServicesFile,
-} from "@expo/config-plugins/build/android/GoogleServices";
+  AndroidConfig,
+  ConfigPlugin,
+  createRunOncePlugin,
+} from "expo/config-plugins";
 
 import { withReactNativeBatchManifest } from "./withReactNativeBatchManifest";
 import { withReactNativeBatchEntitlements } from "./withReactNativeBatchEntitlements";
@@ -27,9 +26,9 @@ export type Props = {
  */
 const withReactNativeBatch: ConfigPlugin<Props | void> = (config, props) => {
   const _props = props || { androidApiKey: "", iosApiKey: "" };
-  let newConfig = withGoogleServicesFile(config);
-  newConfig = withClassPath(newConfig);
-  newConfig = withApplyPlugin(newConfig);
+  let newConfig = AndroidConfig.GoogleServices.withGoogleServicesFile(config);
+  newConfig = AndroidConfig.GoogleServices.withClassPath(newConfig);
+  newConfig = AndroidConfig.GoogleServices.withApplyPlugin(newConfig);
   newConfig = withReactNativeBatchManifest(newConfig, _props);
   newConfig = withReactNativeBatchStrings(newConfig, _props);
   newConfig = withReactNativeBatchInfoPlist(newConfig, _props);

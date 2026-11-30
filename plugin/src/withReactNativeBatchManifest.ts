@@ -2,7 +2,7 @@ import {
   ConfigPlugin,
   AndroidManifest,
   withAndroidManifest,
-} from "@expo/config-plugins";
+} from "expo/config-plugins";
 
 import {
   BATCH_DEFAULT_PROFILE_CUSTOM_DATA_MIGRATION,

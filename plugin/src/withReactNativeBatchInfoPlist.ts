@@ -1,4 +1,4 @@
-import { ConfigPlugin, withInfoPlist, InfoPlist } from "@expo/config-plugins";
+import { ConfigPlugin, withInfoPlist, InfoPlist } from "expo/config-plugins";
 
 import {
   BATCH_DO_NOT_DISTURB_INITIAL_STATE,
