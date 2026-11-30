@@ -1,4 +1,5 @@
 import {
+  AndroidConfig,
   ConfigPlugin,
   AndroidManifest,
   withAndroidManifest,
@@ -12,6 +13,9 @@ import {
 } from "./constants";
 import { Props } from "./withReactNativeBatch";
 import { resolveBooleanProps } from "./helpers";
+
+const { addMetaDataItemToMainApplication, getMainApplicationOrThrow } =
+  AndroidConfig.Manifest;
 
 export const modifyAndroidManifest = (
   modResults: AndroidManifest,
@@ -33,50 +37,45 @@ export const modifyAndroidManifest = (
     props.enableDoNotDisturb,
     BATCH_DO_NOT_DISTURB_INITIAL_STATE,
   );
-  modResults.manifest?.application?.map((element) => {
-    if (element["meta-data"]) {
-      element["meta-data"].push({
-        $: {
-          "android:name": "batch.profile_custom_id_migration_enabled",
-          "android:value": String(profileCustomIdMigrationEnabled),
-        },
-      });
-      element["meta-data"].push({
-        $: {
-          "android:name": "batch.profile_custom_data_migration_enabled",
-          "android:value": String(profileCustomDataMigrationEnabled),
-        },
-      });
-      element["meta-data"].push({
-        $: {
-          "android:name": "batch_opted_out_by_default",
-          "android:value": String(defaultOptedOut),
-        },
-      });
-      element["meta-data"].push({
-        $: {
-          "android:name": "batch_do_not_disturb_initial_state",
-          "android:value": String(doNotDisturb),
-        },
-      });
-      if (props.androidSmallIconResourceId) {
-        element["meta-data"].push({
-          $: {
-            "android:name": "com.batch.android.push.smallicon",
-            "android:resource": props.androidSmallIconResourceId,
-          },
-        });
-      }
-      if (props.androidNotificationsColor) {
-        element["meta-data"].push({
-          $: {
-            "android:name": "com.batch.android.push.color",
-            "android:value": props.androidNotificationsColor,
-          },
-        });
-      }
-    }
-  });
+  // addMetaDataItemToMainApplication updates an entry that already exists.
+  // Without `--clean`, `expo prebuild` runs on the manifest it generated the
+  // last time, so appending would add one more copy on every run.
+  const mainApplication = getMainApplicationOrThrow(modResults);
+  addMetaDataItemToMainApplication(
+    mainApplication,
+    "batch.profile_custom_id_migration_enabled",
+    String(profileCustomIdMigrationEnabled),
+  );
+  addMetaDataItemToMainApplication(
+    mainApplication,
+    "batch.profile_custom_data_migration_enabled",
+    String(profileCustomDataMigrationEnabled),
+  );
+  addMetaDataItemToMainApplication(
+    mainApplication,
+    "batch_opted_out_by_default",
+    String(defaultOptedOut),
+  );
+  addMetaDataItemToMainApplication(
+    mainApplication,
+    "batch_do_not_disturb_initial_state",
+    String(doNotDisturb),
+  );
+  if (props.androidSmallIconResourceId) {
+    addMetaDataItemToMainApplication(
+      mainApplication,
+      "com.batch.android.push.smallicon",
+      props.androidSmallIconResourceId,
+      "resource",
+    );
+  }
+  if (props.androidNotificationsColor) {
+    addMetaDataItemToMainApplication(
+      mainApplication,
+      "com.batch.android.push.color",
+      props.androidNotificationsColor,
+    );
+  }
   return modResults;
 };
 
