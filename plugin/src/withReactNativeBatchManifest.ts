@@ -17,6 +17,31 @@ import { resolveBooleanProps } from "./helpers";
 const { addMetaDataItemToMainApplication, getMainApplicationOrThrow } =
   AndroidConfig.Manifest;
 
+type MainApplication = ReturnType<typeof getMainApplicationOrThrow>;
+
+/**
+ * Writes a meta-data entry so that it is the only one with its name.
+ *
+ * Without `--clean`, `expo prebuild` runs on the manifest it generated the last
+ * time. Versions of this plugin up to 1.2.1 appended their entries on every
+ * run, so such a manifest can hold several copies of one entry, and
+ * addMetaDataItemToMainApplication only updates the first. Every copy is
+ * dropped first, then the entry is added back once.
+ */
+const setMetaData = (
+  mainApplication: MainApplication,
+  name: string,
+  value: string,
+  type: "value" | "resource" = "value",
+): void => {
+  if (mainApplication["meta-data"]) {
+    mainApplication["meta-data"] = mainApplication["meta-data"].filter(
+      (item) => item.$["android:name"] !== name,
+    );
+  }
+  addMetaDataItemToMainApplication(mainApplication, name, value, type);
+};
+
 export const modifyAndroidManifest = (
   modResults: AndroidManifest,
   props: Props,
@@ -37,32 +62,29 @@ export const modifyAndroidManifest = (
     props.enableDoNotDisturb,
     BATCH_DO_NOT_DISTURB_INITIAL_STATE,
   );
-  // addMetaDataItemToMainApplication updates an entry that already exists.
-  // Without `--clean`, `expo prebuild` runs on the manifest it generated the
-  // last time, so appending would add one more copy on every run.
   const mainApplication = getMainApplicationOrThrow(modResults);
-  addMetaDataItemToMainApplication(
+  setMetaData(
     mainApplication,
     "batch.profile_custom_id_migration_enabled",
     String(profileCustomIdMigrationEnabled),
   );
-  addMetaDataItemToMainApplication(
+  setMetaData(
     mainApplication,
     "batch.profile_custom_data_migration_enabled",
     String(profileCustomDataMigrationEnabled),
   );
-  addMetaDataItemToMainApplication(
+  setMetaData(
     mainApplication,
     "batch_opted_out_by_default",
     String(defaultOptedOut),
   );
-  addMetaDataItemToMainApplication(
+  setMetaData(
     mainApplication,
     "batch_do_not_disturb_initial_state",
     String(doNotDisturb),
   );
   if (props.androidSmallIconResourceId) {
-    addMetaDataItemToMainApplication(
+    setMetaData(
       mainApplication,
       "com.batch.android.push.smallicon",
       props.androidSmallIconResourceId,
@@ -70,7 +92,7 @@ export const modifyAndroidManifest = (
     );
   }
   if (props.androidNotificationsColor) {
-    addMetaDataItemToMainApplication(
+    setMetaData(
       mainApplication,
       "com.batch.android.push.color",
       props.androidNotificationsColor,

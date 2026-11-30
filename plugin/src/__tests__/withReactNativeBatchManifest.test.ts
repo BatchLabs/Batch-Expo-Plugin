@@ -83,6 +83,30 @@ describe("modifyAndroidManifest", () => {
     expect(metaData(twice)).toEqual(expected);
   });
 
+  it("collapses the copies left by a plugin version that appended", () => {
+    const legacy = manifest();
+    const stale = {
+      $: {
+        "android:name": "batch_opted_out_by_default",
+        "android:value": "false",
+      },
+    };
+    legacy.manifest.application?.[0]["meta-data"]?.push(
+      { $: { ...stale.$ } },
+      { $: { ...stale.$ } },
+      { $: { ...stale.$ } },
+    );
+    const entries = metaData(
+      modifyAndroidManifest(legacy, { ...props, enableDefaultOptOut: true }),
+    );
+    expect(
+      entries.filter((e) => e["android:name"] === "batch_opted_out_by_default"),
+    ).toEqual([
+      { "android:name": "batch_opted_out_by_default", "android:value": "true" },
+    ]);
+    expect(entries).toHaveLength(7);
+  });
+
   it("replaces the value of an entry whose option changed", () => {
     const first = modifyAndroidManifest(manifest(), props);
     const second = modifyAndroidManifest(first, {
