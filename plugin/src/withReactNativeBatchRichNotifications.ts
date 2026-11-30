@@ -5,7 +5,7 @@ import {
   XcodeProject,
   withPodfile,
   withXcodeProject,
-} from "@expo/config-plugins";
+} from "expo/config-plugins";
 import fs from "fs";
 import path from "path";
 
