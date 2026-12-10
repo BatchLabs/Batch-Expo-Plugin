@@ -7,5 +7,12 @@ export const BATCH_DEFAULT_IOS_RICH_NOTIFICATIONS = false;
 
 // Batch Rich Push
 export const BATCH_TARGET_NAME = "ExpoBatchRichNotifications";
-export const PODFILE_TARGET_MARKER = `target '${BATCH_TARGET_NAME}' do`;
-export const PODFILE_SNIPPET = `\n\ntarget '${BATCH_TARGET_NAME}' do\n  use_frameworks! :linkage => podfile_properties['ios.useFrameworks'].to_sym if podfile_properties['ios.useFrameworks']\n  use_frameworks! :linkage => ENV['USE_FRAMEWORKS'].to_sym if ENV['USE_FRAMEWORKS']\n  pod 'BatchExtension'\nend\n`;
+export const BATCH_EXTENSION_PACKAGE_URL =
+  "https://github.com/BatchLabs/Batch-iOS-SDK-Extension";
+export const BATCH_EXTENSION_PACKAGE_MIN_VERSION = "4.0.0";
+export const BATCH_EXTENSION_PRODUCT_NAME = "BatchExtension";
+// Podfile block added by plugin versions up to 1.2.1, removed on prebuild
+export const LEGACY_PODFILE_TARGET_REGEX = new RegExp(
+  `\\n*^target '${BATCH_TARGET_NAME}' do$[\\s\\S]*?^end$\\n?`,
+  "m",
+);
