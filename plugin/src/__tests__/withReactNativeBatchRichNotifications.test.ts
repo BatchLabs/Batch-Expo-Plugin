@@ -11,7 +11,11 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 
-import { BATCH_TARGET_NAME } from "../constants";
+import {
+  BATCH_EXTENSION_PACKAGE_URL,
+  BATCH_EXTENSION_PRODUCT_NAME,
+  BATCH_TARGET_NAME,
+} from "../constants";
 import { Props } from "../withReactNativeBatch";
 import { withReactNativeBatchRichNotifications } from "../withReactNativeBatchRichNotifications";
 
@@ -89,6 +93,66 @@ const extensionBuildSettings = (pbxProject: any): any[] =>
     )
     .map((configuration: any) => configuration.buildSettings);
 
+/** Runs the Podfile mod on the given contents and returns the result. */
+const prebuildPodfile = async (contents: string): Promise<string> => {
+  let config: any = { name: "test", slug: "test", ...A_VERSION, mods: {} };
+  config = withReactNativeBatchRichNotifications(config, PROPS);
+  const result = await config.mods.ios.podfile({
+    ...config,
+    modResults: { contents, path: "Podfile", language: "rb" },
+    modRequest: {
+      projectRoot,
+      platformProjectRoot,
+      platform: "ios",
+      modName: "podfile",
+      introspect: false,
+    },
+  });
+  return result.modResults.contents;
+};
+
+const targetByName = (pbxProject: any, name: string): any =>
+  Object.values(pbxProject.pbxNativeTargetSection()).find(
+    (target: any) => unquote(target?.name) === name,
+  );
+
+const frameworksPhase = (pbxProject: any, target: any): any => {
+  const phases = pbxProject.hash.project.objects["PBXFrameworksBuildPhase"];
+  return target.buildPhases
+    .map((ref: any) => phases[ref.value])
+    .find((phase: any) => phase);
+};
+
+/** Every object linking BatchExtension, to check each exists exactly once. */
+const batchExtensionPackage = (pbxProject: any) => {
+  const objects = pbxProject.hash.project.objects;
+  const packageRefs = Object.entries(
+    objects["XCRemoteSwiftPackageReference"] ?? {},
+  ).filter(
+    ([, ref]: any) =>
+      unquote(ref?.repositoryURL) === BATCH_EXTENSION_PACKAGE_URL,
+  );
+  const productDeps = Object.entries(
+    objects["XCSwiftPackageProductDependency"] ?? {},
+  ).filter(
+    ([, dep]: any) =>
+      unquote(dep?.productName) === BATCH_EXTENSION_PRODUCT_NAME,
+  );
+  const extensionTarget = targetByName(pbxProject, BATCH_TARGET_NAME);
+  const linkedFiles = frameworksPhase(pbxProject, extensionTarget).files.filter(
+    (file: any) =>
+      objects["PBXBuildFile"][file.value]?.productRef === productDeps[0]?.[0],
+  );
+  return {
+    packageRefs,
+    productDeps,
+    projectPackageRefs:
+      pbxProject.getFirstProject().firstProject.packageReferences,
+    targetProductDeps: extensionTarget.packageProductDependencies,
+    linkedFiles,
+  };
+};
+
 const updateAppTargetBuildSettings = (settings: Record<string, string>) => {
   const pbxProject = xcode.project(pbxProjectPath);
   pbxProject.parseSync();
@@ -133,6 +197,81 @@ describe("withReactNativeBatchRichNotifications", () => {
 
     expect(pbxProject.pbxGroupByName(BATCH_TARGET_NAME)).toBeNull();
     expect(extensionBuildSettings(pbxProject)).toHaveLength(0);
+  });
+
+  it("links the BatchExtension Swift package to the extension target", async () => {
+    await prebuild(A_VERSION);
+    // Read back from disk to check what was written parses again
+    const pbxProject = xcode.project(pbxProjectPath);
+    pbxProject.parseSync();
+
+    const linked = batchExtensionPackage(pbxProject);
+    expect(linked.packageRefs).toHaveLength(1);
+    const [packageRefId, packageRef]: any = linked.packageRefs[0];
+    expect(packageRef.requirement).toEqual({
+      kind: "upToNextMajorVersion",
+      minimumVersion: "4.0.0",
+    });
+    expect(linked.projectPackageRefs.map((ref: any) => ref.value)).toEqual([
+      packageRefId,
+    ]);
+    expect(linked.productDeps).toHaveLength(1);
+    const [productDepId, productDep]: any = linked.productDeps[0];
+    expect(productDep.package).toBe(packageRefId);
+    expect(linked.targetProductDeps.map((dep: any) => dep.value)).toEqual([
+      productDepId,
+    ]);
+    expect(linked.linkedFiles).toHaveLength(1);
+
+    const appTarget = targetByName(pbxProject, APP_TARGET_NAME);
+    expect(appTarget.packageProductDependencies).toBeUndefined();
+    expect(frameworksPhase(pbxProject, appTarget).files).toHaveLength(0);
+  });
+
+  it("removes the BatchExtension pod added by older versions", async () => {
+    const podfile = [
+      "target 'HelloWorld' do",
+      "  use_expo_modules!",
+      "end",
+      "",
+      "target 'ExpoBatchRichNotifications' do",
+      "  use_frameworks! :linkage => podfile_properties['ios.useFrameworks'].to_sym if podfile_properties['ios.useFrameworks']",
+      "  use_frameworks! :linkage => ENV['USE_FRAMEWORKS'].to_sym if ENV['USE_FRAMEWORKS']",
+      "  pod 'BatchExtension'",
+      "end",
+      "",
+    ].join("\n");
+
+    expect(await prebuildPodfile(podfile)).toBe(
+      "target 'HelloWorld' do\n  use_expo_modules!\nend\n",
+    );
+  });
+
+  it("keeps what follows the BatchExtension pod on its own line", async () => {
+    const legacyTarget = [
+      "target 'ExpoBatchRichNotifications' do",
+      "  pod 'BatchExtension'",
+      "end",
+    ].join("\n");
+    const appTarget = "target 'HelloWorld' do\n  use_expo_modules!\nend";
+    const otherTarget = "target 'OtherExtension' do\n  pod 'Other'\nend\n";
+
+    // Another plugin appended its own target right after ours
+    expect(
+      await prebuildPodfile(`${appTarget}\n\n${legacyTarget}\n${otherTarget}`),
+    ).toBe(`${appTarget}\n${otherTarget}`);
+    // Same with a blank line in between, which is kept
+    expect(
+      await prebuildPodfile(
+        `${appTarget}\n\n${legacyTarget}\n\n${otherTarget}`,
+      ),
+    ).toBe(`${appTarget}\n\n${otherTarget}`);
+  });
+
+  it("leaves a Podfile without the BatchExtension pod untouched", async () => {
+    const podfile = "target 'HelloWorld' do\n  use_expo_modules!\nend\n";
+
+    expect(await prebuildPodfile(podfile)).toBe(podfile);
   });
 
   it("sets the extension version from the app config", async () => {
@@ -203,6 +342,63 @@ describe("withReactNativeBatchRichNotifications", () => {
           (target: any) => unquote(target?.name) === BATCH_TARGET_NAME,
         ),
       ).toHaveLength(1);
+    });
+
+    it("links the BatchExtension Swift package only once", async () => {
+      await prebuild(A_VERSION);
+      await prebuild(A_VERSION);
+      const pbxProject = await prebuild(A_VERSION);
+
+      const linked = batchExtensionPackage(pbxProject);
+      expect(linked.packageRefs).toHaveLength(1);
+      expect(linked.projectPackageRefs).toHaveLength(1);
+      expect(linked.productDeps).toHaveLength(1);
+      expect(linked.targetProductDeps).toHaveLength(1);
+      expect(linked.linkedFiles).toHaveLength(1);
+    });
+
+    it("reuses a package reference whose URL ends with .git", async () => {
+      const edited = await prebuild(A_VERSION);
+      const [packageRefId]: any = batchExtensionPackage(edited).packageRefs[0];
+      edited.hash.project.objects["XCRemoteSwiftPackageReference"][
+        packageRefId
+      ].repositoryURL = `"${BATCH_EXTENSION_PACKAGE_URL}.git"`;
+      fs.writeFileSync(pbxProjectPath, edited.writeSync());
+
+      const pbxProject = await prebuild(A_VERSION);
+
+      const linked = batchExtensionPackage(pbxProject);
+      expect(linked.packageRefs).toHaveLength(1);
+      expect(linked.projectPackageRefs).toHaveLength(1);
+      expect(linked.productDeps).toHaveLength(1);
+      expect(linked.linkedFiles).toHaveLength(1);
+    });
+
+    it("links the package in the Frameworks phase CocoaPods created", async () => {
+      // Projects prebuilt with the BatchExtension pod already have a Frameworks
+      // phase on the extension that holds only the Pods framework.
+      const legacy = await prebuild(A_VERSION);
+      const legacyTarget = targetByName(legacy, BATCH_TARGET_NAME);
+      frameworksPhase(legacy, legacyTarget).files = [];
+      legacy.addFramework("Pods_ExpoBatchRichNotifications.framework", {
+        target: Object.keys(legacy.pbxNativeTargetSection()).find(
+          (id) => legacy.pbxNativeTargetSection()[id] === legacyTarget,
+        ),
+      });
+      fs.writeFileSync(pbxProjectPath, legacy.writeSync());
+
+      const pbxProject = await prebuild(A_VERSION);
+
+      const extensionTarget = targetByName(pbxProject, BATCH_TARGET_NAME);
+      const phases = extensionTarget.buildPhases.filter(
+        (ref: any) =>
+          pbxProject.hash.project.objects["PBXFrameworksBuildPhase"][ref.value],
+      );
+      expect(phases).toHaveLength(1);
+      expect(frameworksPhase(pbxProject, extensionTarget).files).toHaveLength(
+        2,
+      );
+      expect(batchExtensionPackage(pbxProject).linkedFiles).toHaveLength(1);
     });
 
     it("refreshes the build settings inherited from the app target", async () => {

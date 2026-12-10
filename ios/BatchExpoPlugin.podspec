@@ -26,4 +26,7 @@ Pod::Spec.new do |s|
   }
 
   s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
+  # Templates copied into the app's notification service extension by the
+  # config plugin. They import BatchExtension, which this pod doesn't link.
+  s.exclude_files = "rich-notifications/**/*"
 end

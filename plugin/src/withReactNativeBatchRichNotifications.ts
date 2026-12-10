@@ -12,9 +12,11 @@ import path from "path";
 import { Props } from "./withReactNativeBatch";
 import {
   BATCH_TARGET_NAME,
-  PODFILE_TARGET_MARKER,
-  PODFILE_SNIPPET,
   BATCH_DEFAULT_IOS_RICH_NOTIFICATIONS,
+  BATCH_EXTENSION_PACKAGE_URL,
+  BATCH_EXTENSION_PACKAGE_MIN_VERSION,
+  BATCH_EXTENSION_PRODUCT_NAME,
+  LEGACY_PODFILE_TARGET_REGEX,
 } from "./constants";
 import { resolveBooleanProps } from "./helpers";
 
@@ -43,15 +45,20 @@ export const withReactNativeBatchRichNotifications: ConfigPlugin<Props> = (
       createExtensionTarget(pbxProject, config);
     }
     syncExtensionBuildSettings(pbxProject, config);
+    addBatchExtensionPackage(pbxProject);
     config.modResults = pbxProject;
     return config;
   });
 
-  // Add Batch Extension to Podfile
+  // BatchExtension now comes from SPM: drop the pod added by older versions
   newConfig = withPodfile(newConfig, (config) => {
     const contents = config.modResults.contents;
-    if (!contents.includes(PODFILE_TARGET_MARKER)) {
-      config.modResults.contents = `${contents.trimEnd()}${PODFILE_SNIPPET}`;
+    if (LEGACY_PODFILE_TARGET_REGEX.test(contents)) {
+      // The match starts with the line break ending the previous line: put one
+      // back, or whatever follows the block ends up glued to that line.
+      config.modResults.contents = `${contents
+        .replace(LEGACY_PODFILE_TARGET_REGEX, "\n")
+        .trimEnd()}\n`;
     }
     return config;
   });
@@ -184,6 +191,119 @@ const syncExtensionBuildSettings = (
 };
 
 /**
+ * Links the BatchExtension Swift package to the extension target. Every object
+ * is looked up before being created, so later prebuilds reuse it.
+ *
+ * The package reference itself is rewritten on each prebuild, so that raising
+ * BATCH_EXTENSION_PACKAGE_MIN_VERSION reaches existing projects. A version
+ * requirement edited by hand in Xcode is therefore lost on the next prebuild.
+ */
+const addBatchExtensionPackage = (pbxProject: XcodeProject): void => {
+  const objects = pbxProject.hash.project.objects;
+  const targetId = Object.keys(pbxProject.pbxNativeTargetSection()).find(
+    (id) =>
+      unquote(pbxProject.pbxNativeTargetSection()[id]?.name) ===
+      BATCH_TARGET_NAME,
+  );
+  if (!targetId) {
+    return;
+  }
+  const target = pbxProject.pbxNativeTargetSection()[targetId];
+
+  objects["XCRemoteSwiftPackageReference"] ??= {};
+  const packageRefs = objects["XCRemoteSwiftPackageReference"];
+  let packageRefId = Object.keys(packageRefs).find(
+    (id) =>
+      normalizeRepositoryUrl(unquote(packageRefs[id]?.repositoryURL)) ===
+      normalizeRepositoryUrl(BATCH_EXTENSION_PACKAGE_URL),
+  );
+  const packageComment = `XCRemoteSwiftPackageReference "${path.basename(
+    BATCH_EXTENSION_PACKAGE_URL,
+  )}"`;
+  if (!packageRefId) {
+    packageRefId = pbxProject.generateUuid();
+    packageRefs[`${packageRefId}_comment`] = packageComment;
+  }
+  packageRefs[packageRefId] = {
+    isa: "XCRemoteSwiftPackageReference",
+    repositoryURL: `"${BATCH_EXTENSION_PACKAGE_URL}"`,
+    requirement: {
+      kind: "upToNextMajorVersion",
+      minimumVersion: BATCH_EXTENSION_PACKAGE_MIN_VERSION,
+    },
+  };
+
+  const project = pbxProject.getFirstProject().firstProject;
+  project.packageReferences ??= [];
+  if (
+    !project.packageReferences.some((ref: any) => ref.value === packageRefId)
+  ) {
+    project.packageReferences.push({
+      value: packageRefId,
+      comment: packageComment,
+    });
+  }
+
+  objects["XCSwiftPackageProductDependency"] ??= {};
+  const productDeps = objects["XCSwiftPackageProductDependency"];
+  target.packageProductDependencies ??= [];
+  let productDepId = target.packageProductDependencies
+    .map((dep: any) => dep.value)
+    .find(
+      (id: string) =>
+        unquote(productDeps[id]?.productName) === BATCH_EXTENSION_PRODUCT_NAME,
+    );
+  if (!productDepId) {
+    productDepId = pbxProject.generateUuid();
+    productDeps[productDepId] = {
+      isa: "XCSwiftPackageProductDependency",
+      package: packageRefId,
+      package_comment: packageComment,
+      productName: BATCH_EXTENSION_PRODUCT_NAME,
+    };
+    productDeps[`${productDepId}_comment`] = BATCH_EXTENSION_PRODUCT_NAME;
+    target.packageProductDependencies.push({
+      value: productDepId,
+      comment: BATCH_EXTENSION_PRODUCT_NAME,
+    });
+  }
+
+  // Not pbxFrameworksBuildPhaseObj: it falls back to the app's phase
+  const findFrameworksPhase = (): any => {
+    const phases = objects["PBXFrameworksBuildPhase"] ?? {};
+    const phaseRef = target.buildPhases?.find((ref: any) => phases[ref.value]);
+    return phaseRef && phases[phaseRef.value];
+  };
+  if (!findFrameworksPhase()) {
+    pbxProject.addBuildPhase(
+      [],
+      "PBXFrameworksBuildPhase",
+      "Frameworks",
+      targetId,
+    );
+  }
+  const frameworksPhase = findFrameworksPhase();
+  const buildFiles = objects["PBXBuildFile"];
+  const isLinked = frameworksPhase.files.some(
+    (file: any) => buildFiles[file.value]?.productRef === productDepId,
+  );
+  if (!isLinked) {
+    const buildFileId = pbxProject.generateUuid();
+    const buildFileComment = `${BATCH_EXTENSION_PRODUCT_NAME} in Frameworks`;
+    buildFiles[buildFileId] = {
+      isa: "PBXBuildFile",
+      productRef: productDepId,
+      productRef_comment: BATCH_EXTENSION_PRODUCT_NAME,
+    };
+    buildFiles[`${buildFileId}_comment`] = buildFileComment;
+    frameworksPhase.files.push({
+      value: buildFileId,
+      comment: buildFileComment,
+    });
+  }
+};
+
+/**
  * Build settings keep the quotes they were written with, and the tools that
  * rewrite the project after us (CocoaPods and Xcode) drop the ones they judge
  * unneeded. PRODUCT_NAME must therefore be compared without them, otherwise the
@@ -191,6 +311,17 @@ const syncExtensionBuildSettings = (
  */
 const unquote = (value: unknown): string =>
   typeof value === "string" ? value.replace(/^"(.*)"$/, "$1") : "";
+
+/**
+ * Xcode accepts a package URL with or without ".git" and a trailing slash, and
+ * reads them as the same package: adding ours next to such a reference would
+ * make the project declare it twice.
+ */
+const normalizeRepositoryUrl = (url: string): string =>
+  url
+    .toLowerCase()
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "");
 
 const getAppTargetBuildSettings: any = (pbxProject: XcodeProject): object => {
   const nativeTargets = pbxProject.pbxNativeTargetSection();

@@ -1,3 +1,11 @@
+UPCOMING
+----
+
+**Core**
+
+- The iOS rich notifications extension now gets `BatchExtension` through Swift Package Manager instead of CocoaPods. If you keep your `ios` folder between prebuilds, run `pod install` after the next one.
+
+
 1.2.1
 ----
 
