@@ -3,8 +3,8 @@ UPCOMING
 
 **Core**
 
+- Added support for Swift Package Manager. It requires Expo 58.0.21 or higher and `@batch.com/react-native-plugin` 12.3.0 or higher.
 - The iOS rich notifications extension now gets `BatchExtension` through Swift Package Manager instead of CocoaPods. If you keep your `ios` folder between prebuilds, run `pod install` after the next one.
-- Added support for Expo's experimental Swift Package Manager mode (`experiments.swiftPackageManager`). It requires Expo 58.0.21 or higher and `@batch.com/react-native-plugin` 12.3.0 or higher. CocoaPods remains the default.
 
 
 1.2.1
