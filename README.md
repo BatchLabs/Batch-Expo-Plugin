@@ -15,6 +15,26 @@ As this plugin is built over Batch's Native SDKs, their respective Android and i
 - Expo SDK 54 or higher
 - [Batch-React-Native-Plugin](https://github.com/BatchLabs/Batch-React-Native-Plugin) 12.0.0 or higher
 
+# Swift Package Manager (iOS)
+
+Expo can build your iOS app with Swift Package Manager instead of CocoaPods. Projects created with Expo SDK 59 use it by default, and existing projects keep CocoaPods unless they opt in. The plugin works with both.
+
+With Swift Package Manager, the requirements are higher:
+
+- Expo 58.0.21 or higher
+- [Batch-React-Native-Plugin](https://github.com/BatchLabs/Batch-React-Native-Plugin) 12.3.0 or higher
+
+It is turned on in your app config, with a key that depends on your Expo SDK:
+
+| Expo SDK | App config |
+| --- | --- |
+| 59 | `"ios": { "useCocoaPods": false }` |
+| 58 | `"experiments": { "swiftPackageManager": true }` |
+
+Expo SDK 59 ignores the SDK 58 key and goes back to CocoaPods.
+
+The build prints this warning, which you can ignore: `Expo module "@batch.com/expo-plugin" (pod BatchExpoPlugin) depends on 1 CocoaPods dependency with no Swift Package Manager counterpart: RNBatchPush`. The Batch React Native plugin is linked as a Swift package, so don't exclude `@batch.com/expo-plugin` from autolinking as the message suggests.
+
 # Documentation
 - [Setup guide](https://doc.batch.com/react-native/prerequisites): start your implementation here!
 - [Help center](https://help.batch.com/en/): answers to most questions you may have during the integration
